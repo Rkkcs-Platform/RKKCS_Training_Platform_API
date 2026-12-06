@@ -64,7 +64,65 @@ type ProductWrite = {
 
 const SHOP_CONCURRENCY = 3;
 
-/** Tops and clothes. The slip shows one main product, so these should not stack. */
+type ProductCategory = 'tech' | 'fashion' | 'home' | 'food' | 'beauty' | 'other';
+
+const PRODUCT_CATEGORY_BY_CODE: Record<string, ProductCategory> = {
+  // Tech & Desk
+  'SP-HEAD01': 'tech',
+  'SP-SPEAKER01': 'tech',
+  'SP-KEYBOARD01': 'tech',
+  'SP-STAND01': 'tech',
+  'SP-POWER01': 'tech',
+  'SP-ROUTER01': 'tech',
+  'SP-CHARGER01': 'tech',
+  'SP-CASE01': 'tech',
+  'SP-MOUSE01': 'tech',
+  'SP-LAMP01': 'tech',
+  'SP-CLOCK01': 'tech',
+  // Fashion & Accessories
+  'SP-TEE01': 'fashion',
+  'SP-HOODIE01': 'fashion',
+  'SP-COAT01': 'fashion',
+  'SP-SHIRT01': 'fashion',
+  'SP-DRESS01': 'fashion',
+  'SP-PANTS01': 'fashion',
+  'SP-HAT01': 'fashion',
+  'SP-SOCK01': 'fashion',
+  'SP-SHOE01': 'fashion',
+  'SP-SANDAL01': 'fashion',
+  'SP-BAG01': 'fashion',
+  'SP-PACK01': 'fashion',
+  'SP-WALLET01': 'fashion',
+  'SP-BELT01': 'fashion',
+  'SP-WATCH01': 'fashion',
+  'SP-SUNGLASS01': 'fashion',
+  'SP-UMBRELLA01': 'fashion',
+  'SP-KEY01': 'fashion',
+  // Home, Kitchen & Living
+  'SP-CUP01': 'home',
+  'SP-BOTTLE01': 'home',
+  'SP-MUG01': 'home',
+  'SP-BOWL01': 'home',
+  'SP-PLATE01': 'home',
+  'SP-CHOP01': 'home',
+  'SP-PILLOW01': 'home',
+  'SP-TOWEL01': 'home',
+  'SP-SLIPPER01': 'home',
+  'SP-BLANKET01': 'home',
+  'SP-CUSHION01': 'home',
+  'SP-CANDLE01': 'home',
+  'SP-INCENSE01': 'home',
+  'SP-PLANT01': 'home',
+  'SP-VASE01': 'home',
+  'SP-BOOK01': 'home',
+  // Food & Drink
+  'SP-COFFEE01': 'food',
+  'SP-HONEY01': 'food',
+  'SP-TEA01': 'food',
+  // Skincare & Beauty
+  'SP-SKIN01': 'beauty',
+  'SP-MASK01': 'beauty',
+};
 const APPAREL_CODES = new Set([
   'SP-TEE01',
   'SP-HOODIE01',
@@ -352,7 +410,11 @@ export class OrderFillService {
     const products = [main, ...this.pickExtras(catalog, main, count - 1, seed)];
     const items = products.map((product, index) => {
       const quantity =
-        index === 0 ? Math.max(1, existingQty) : randomInt(1, 3);
+        index === 0
+          ? Math.max(1, existingQty)
+          : product.price >= 4500
+            ? 1
+            : randomInt(1, 3);
       const unitPrice = product.price;
       return {
         orderId,
@@ -491,6 +553,11 @@ export class OrderFillService {
           ? carrier.depot
           : map.currentLocationText;
 
+      const shipmentCode =
+        !shipment.shipmentCode || /^SHP-/i.test(shipment.shipmentCode)
+          ? this.generateCarrierTrackingNumber(carrier.name, seed)
+          : shipment.shipmentCode;
+
       return [
         {
           shipmentId: shipment._id,
@@ -499,6 +566,7 @@ export class OrderFillService {
           depot: carrier.depot,
           deliveryAddress: formatJpAddress(address),
           patch: {
+            shipmentCode,
             carrier: carrier.name,
             deliveryAddress: formatJpAddress(address),
             currentLocation,
@@ -626,18 +694,37 @@ export class OrderFillService {
   }
 
   private needsShipmentFill(shipment: {
+    shipmentCode?: string;
     carrier?: string;
     deliveryAddress?: string;
   }): boolean {
+    const code = (shipment.shipmentCode || '').trim();
     const carrier = (shipment.carrier || '').trim();
     const address = shipment.deliveryAddress || '';
     return (
+      !code ||
+      /^SHP-/i.test(code) ||
       !carrier ||
       /^rkk csj express$/i.test(carrier) ||
       !address.includes('〒') ||
       address.includes('(mock)') ||
       address.includes('TP.HCM')
     );
+  }
+
+  private generateCarrierTrackingNumber(carrierName: string, seed: string): string {
+    const prefix = carrierName.includes('ヤマト')
+      ? '4'
+      : carrierName.includes('佐川')
+        ? '3'
+        : '6';
+    let hash = this.hashSeed(`trk:${seed}`);
+    let digits = prefix;
+    for (let i = 0; i < 11; i += 1) {
+      hash = (hash * 1103515245 + 12345) >>> 0;
+      digits += String((hash >>> 16) % 10);
+    }
+    return `${digits.slice(0, 4)}-${digits.slice(4, 8)}-${digits.slice(8, 12)}`;
   }
 
   private isStubPaymentMethod(method?: string): boolean {
@@ -783,14 +870,40 @@ export class OrderFillService {
     seed: string,
   ): ProductDocument[] {
     if (count <= 0) return [];
-    const mainKind = this.productKind(main.productCode);
+    const mainCategoryId = main.categoryId?.toString();
+    const mainCategory = this.productCategory(main);
+    const mainBrand = main.brand?.trim().toLowerCase();
+
     const others = catalog.filter(
       (product) => product.productCode !== main.productCode,
     );
-    const differentKind = others.filter(
-      (product) => this.productKind(product.productCode) !== mainKind,
-    );
-    const pool = differentKind.length >= count ? differentKind : others;
+
+    const sameCategoryId = mainCategoryId
+      ? others.filter(
+          (product) => product.categoryId?.toString() === mainCategoryId,
+        )
+      : [];
+    const sameCategory =
+      mainCategory !== 'other'
+        ? others.filter(
+            (product) => this.productCategory(product) === mainCategory,
+          )
+        : [];
+    const sameBrand = mainBrand
+      ? others.filter(
+          (product) => product.brand?.trim().toLowerCase() === mainBrand,
+        )
+      : [];
+
+    let pool = others;
+    if (sameCategoryId.length >= count) {
+      pool = sameCategoryId;
+    } else if (sameCategory.length >= count) {
+      pool = sameCategory;
+    } else if (sameBrand.length >= count) {
+      pool = sameBrand;
+    }
+
     if (!pool.length) return [];
 
     const start = this.hashSeed(`${seed}:extra`) % pool.length;
@@ -803,6 +916,11 @@ export class OrderFillService {
       picked.push(candidate);
     }
     return picked;
+  }
+
+  private productCategory(product: ProductDocument): ProductCategory {
+    const code = product.productCode.trim().toUpperCase();
+    return PRODUCT_CATEGORY_BY_CODE[code] ?? 'other';
   }
 
   private productKind(productCode: string): 'apparel' | 'other' {
