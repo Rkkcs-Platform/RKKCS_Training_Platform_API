@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsInt, IsNotEmpty, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { ChallengeBatchType } from '../../common/enums';
 
 export class ResubmitCodeDto {
   @ApiProperty({ example: 1, description: 'Order number of the wrong answer to replace' })
@@ -13,4 +14,9 @@ export class ResubmitCodeDto {
   @MinLength(4)
   @MaxLength(16)
   code: string;
+
+  @ApiPropertyOptional({ enum: ChallengeBatchType, default: ChallengeBatchType.DAILY })
+  @IsOptional()
+  @IsEnum(ChallengeBatchType)
+  batchType?: ChallengeBatchType;
 }

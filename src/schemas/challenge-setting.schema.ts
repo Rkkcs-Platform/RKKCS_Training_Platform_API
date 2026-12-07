@@ -17,8 +17,20 @@ export class ChallengeSetting {
   @Prop({ required: true, trim: true })
   generateTime: string;
 
-  @Prop({ required: true, default: false})
+  @Prop({ required: true, default: false })
   isAutoRandomCodeCount: boolean;
+
+  @Prop({ required: true, default: false })
+  supplementEnabled: boolean;
+
+  @Prop({ required: true, default: 10, min: 1 })
+  supplementCodeCount: number;
+
+  @Prop({ required: true, trim: true, default: '14:00' })
+  supplementGenerateTime: string;
+
+  @Prop({ required: true, default: false })
+  supplementIsAutoRandomCodeCount: boolean;
 
   @Prop({ required: true, default: false })
   isDefault: boolean;

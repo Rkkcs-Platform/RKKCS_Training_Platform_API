@@ -1,6 +1,10 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
-import { ChallengeStatus, GeneratedBy } from '../common/enums';
+import {
+  ChallengeBatchType,
+  ChallengeStatus,
+  GeneratedBy,
+} from '../common/enums';
 
 export type ChallengeDocument = HydratedDocument<Challenge>;
 
@@ -23,6 +27,13 @@ export class Challenge {
   @Prop({ required: true, trim: true })
   date: string;
 
+  @Prop({
+    required: true,
+    enum: ChallengeBatchType,
+    default: ChallengeBatchType.DAILY,
+  })
+  batchType: ChallengeBatchType;
+
   @Prop({ type: [ChallengeCodeSchema], default: [] })
   codes: ChallengeCode[];
 
@@ -44,6 +55,6 @@ export class Challenge {
 
 export const ChallengeSchema = SchemaFactory.createForClass(Challenge);
 
-ChallengeSchema.index({ shopId: 1, date: 1 }, { unique: true });
+ChallengeSchema.index({ shopId: 1, date: 1, batchType: 1 }, { unique: true });
 ChallengeSchema.index({ date: 1 });
 ChallengeSchema.index({ status: 1 });

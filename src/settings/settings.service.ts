@@ -35,6 +35,10 @@ export interface ChallengeGenerationSettings {
   codeLength: number;
   isAutoRandomCodeCount: boolean;
   generateTime: string;
+  supplementEnabled: boolean;
+  supplementCodeCount: number;
+  supplementGenerateTime: string;
+  supplementIsAutoRandomCodeCount: boolean;
 }
 
 @Injectable()
@@ -68,6 +72,11 @@ export class SettingsService implements OnModuleInit {
         codeLength: dailySetting.codeLength,
         isAutoRandomCodeCount: dailySetting.isAutoRandomCodeCount,
         generateTime: dailySetting.generateTime,
+        supplementEnabled: dailySetting.supplementEnabled ?? false,
+        supplementCodeCount: dailySetting.supplementCodeCount ?? 10,
+        supplementGenerateTime: dailySetting.supplementGenerateTime ?? '14:00',
+        supplementIsAutoRandomCodeCount:
+          dailySetting.supplementIsAutoRandomCodeCount ?? false,
       };
     }
 
@@ -88,10 +97,21 @@ export class SettingsService implements OnModuleInit {
       codeLength: defaultSetting.codeLength,
       isAutoRandomCodeCount: defaultSetting.isAutoRandomCodeCount,
       generateTime: defaultSetting.generateTime,
+      supplementEnabled: defaultSetting.supplementEnabled ?? false,
+      supplementCodeCount: defaultSetting.supplementCodeCount ?? 10,
+      supplementGenerateTime: defaultSetting.supplementGenerateTime ?? '14:00',
+      supplementIsAutoRandomCodeCount:
+        defaultSetting.supplementIsAutoRandomCodeCount ?? false,
     };
   }
 
-  async updateSettingChallenge(setting: ChallengeGenerationSettings): Promise<ChallengeGenerationSettings> { 
+  async updateSettingChallenge(
+    setting: Partial<ChallengeGenerationSettings> &
+      Pick<
+        ChallengeGenerationSettings,
+        'codeCount' | 'codeLength' | 'isAutoRandomCodeCount' | 'generateTime'
+      >,
+  ): Promise<ChallengeGenerationSettings> {
     await this.challengeSettingModel.updateOne(
       { isDefault: true },
       { $set: setting },
@@ -99,15 +119,21 @@ export class SettingsService implements OnModuleInit {
     return this.getDefaultSettings();
   }
 
-  resolveCodeCount(settings: ChallengeGenerationSettings): number {
-    if (settings.isAutoRandomCodeCount) {
+  resolveCodeCount(
+    settings: ChallengeGenerationSettings,
+    isSupplement = false,
+  ): number {
+    const autoRandom = isSupplement
+      ? settings.supplementIsAutoRandomCodeCount
+      : settings.isAutoRandomCodeCount;
+    if (autoRandom) {
       return randomInt(
         AUTO_RANDOM_CODE_COUNT_MIN,
         AUTO_RANDOM_CODE_COUNT_MAX + 1,
       );
     }
 
-    return settings.codeCount;
+    return isSupplement ? settings.supplementCodeCount : settings.codeCount;
   }
 
   async getMaintenanceStatus(): Promise<MaintenanceStatus> {

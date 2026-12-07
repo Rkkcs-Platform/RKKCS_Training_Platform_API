@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -10,7 +11,7 @@ import {
   ACTIVITY_ACTION,
 } from '../common/constants/activity-action.constant';
 import { ACTIVITY_TARGET } from '../common/constants/activity-target.constant';
-import { SubmissionStatus } from '../common/enums';
+import { ChallengeBatchType, SubmissionStatus } from '../common/enums';
 import {
   buildPaginationMeta,
   calculateAccuracy,
@@ -35,7 +36,9 @@ import { UserDocument } from '../schemas/user.schema';
 import { ShopsService } from '../shops/shops.service';
 
 @Injectable()
-export class SubmissionsService {
+export class SubmissionsService implements OnModuleInit {
+  private indexesReady = false;
+
   constructor(
     @InjectModel(UserSubmission.name)
     private readonly submissionModel: Model<UserSubmissionDocument>,
@@ -46,18 +49,101 @@ export class SubmissionsService {
     private readonly ordersService: OrdersService,
   ) {}
 
-  async getTodayChallenge(user: UserDocument) {
-    const challenge = await this.getTodayChallengeDocument(user);
-    const submission = await this.getOrCreateSubmission(user, challenge);
-
-    return this.toTodayProgress(challenge, submission);
+  async onModuleInit() {
+    await this.ensureBatchIndexes();
   }
 
-  async submitTodayCode(user: UserDocument, rawCode: string, locale: ApiLocale = 'en') {
-    const challenge = await this.getTodayChallengeDocument(user);
+  private async ensureBatchIndexes() {
+    if (this.indexesReady) return;
+    try {
+      await this.submissionModel
+        .updateMany(
+          { batchType: { $exists: false } },
+          { $set: { batchType: ChallengeBatchType.DAILY } },
+        )
+        .exec();
+
+      const indexes = await this.submissionModel.collection.indexes();
+      for (const idx of indexes) {
+        if (!idx.name || idx.name === '_id_') continue;
+        const keys = Object.keys(idx.key ?? {});
+        if (
+          idx.unique
+          && keys.includes('userId')
+          && keys.includes('date')
+          && !keys.includes('batchType')
+        ) {
+          await this.submissionModel.collection.dropIndex(idx.name);
+        }
+      }
+
+      await this.submissionModel.syncIndexes();
+      this.indexesReady = true;
+    } catch {
+      // Retry on next operation if DB was not ready yet
+    }
+  }
+
+  async getTodayChallenge(
+    user: UserDocument,
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
+  ) {
+    if (batchType === ChallengeBatchType.SUPPLEMENT) {
+      const date = getTodayDate();
+      const shopId = await this.shopsService.resolveShopIdForUser(user);
+      const supplement = await this.challengesService.findByDate(
+        date,
+        shopId,
+        ChallengeBatchType.SUPPLEMENT,
+      );
+      if (!supplement) {
+        return {
+          exists: false,
+          date,
+          batchType: ChallengeBatchType.SUPPLEMENT,
+        };
+      }
+      const submission = await this.getOrCreateSubmission(
+        user,
+        supplement,
+        ChallengeBatchType.SUPPLEMENT,
+      );
+      return {
+        exists: true,
+        ...this.toTodayProgress(supplement, submission),
+      };
+    }
+
+    const challenge = await this.getTodayChallengeDocument(
+      user,
+      ChallengeBatchType.DAILY,
+    );
+    const submission = await this.getOrCreateSubmission(
+      user,
+      challenge,
+      ChallengeBatchType.DAILY,
+    );
+
+    return {
+      exists: true,
+      ...this.toTodayProgress(challenge, submission),
+    };
+  }
+
+  async submitTodayCode(
+    user: UserDocument,
+    rawCode: string,
+    locale: ApiLocale = 'en',
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
+  ) {
+    const challenge = await this.getTodayChallengeDocument(user, batchType);
     this.challengesService.assertChallengeActive(challenge);
 
-    const submission = await this.getOrCreateSubmission(user, challenge);
+    const submission = await this.getOrCreateSubmission(
+      user,
+      challenge,
+      batchType,
+    );
 
     if (submission.status === SubmissionStatus.COMPLETED) {
       throw new BadRequestException(t('submission.batch_completed', locale));
@@ -155,9 +241,14 @@ export class SubmissionsService {
     order: number,
     rawCode: string,
     locale: ApiLocale = 'en',
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
   ) {
-    const challenge = await this.getTodayChallengeDocument(user);
-    const submission = await this.getOrCreateSubmission(user, challenge);
+    const challenge = await this.getTodayChallengeDocument(user, batchType);
+    const submission = await this.getOrCreateSubmission(
+      user,
+      challenge,
+      batchType,
+    );
 
     const answerIndex = submission.answers.findIndex((a) => a.order === order);
     if (answerIndex === -1) {
@@ -228,13 +319,26 @@ export class SubmissionsService {
     };
   }
 
-  async getTodayResult(user: UserDocument, locale: ApiLocale = 'en') {
-    const challenge = await this.getTodayChallengeDocument(user);
+  async getTodayResult(
+    user: UserDocument,
+    locale: ApiLocale = 'en',
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
+  ) {
+    const challenge = await this.getTodayChallengeDocument(user, batchType);
     const submission = await this.submissionModel
-      .findOne({
-        userId: user._id,
-        date: challenge.date,
-      })
+      .findOne(
+        batchType === ChallengeBatchType.DAILY
+          ? {
+              userId: user._id,
+              date: challenge.date,
+              batchType: { $in: [ChallengeBatchType.DAILY, null] },
+            }
+          : {
+              userId: user._id,
+              date: challenge.date,
+              batchType,
+            },
+      )
       .exec();
 
     if (!submission) {
@@ -268,13 +372,26 @@ export class SubmissionsService {
     };
   }
 
-  async getSubmissionByDate(user: UserDocument, date: string, locale: ApiLocale = 'en') {
+  async getSubmissionByDate(
+    user: UserDocument,
+    date: string,
+    locale: ApiLocale = 'en',
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
+  ) {
     if (!isValidDateString(date)) {
       throw new BadRequestException(t('common.invalid_date', locale));
     }
 
     const submission = await this.submissionModel
-      .findOne({ userId: user._id, date })
+      .findOne(
+        batchType === ChallengeBatchType.DAILY
+          ? {
+              userId: user._id,
+              date,
+              batchType: { $in: [ChallengeBatchType.DAILY, null] },
+            }
+          : { userId: user._id, date, batchType },
+      )
       .exec();
 
     if (!submission) {
@@ -284,7 +401,11 @@ export class SubmissionsService {
     const shopId =
       submission.shopId ??
       (await this.shopsService.resolveShopIdForUser(user));
-    const challenge = await this.challengesService.findByDate(date, shopId);
+    const challenge = await this.challengesService.findByDate(
+      date,
+      shopId,
+      batchType,
+    );
 
     return this.toResultResponse(challenge, submission);
   }
@@ -477,18 +598,50 @@ export class SubmissionsService {
 
   private async getTodayChallengeDocument(
     user: UserDocument,
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
   ): Promise<ChallengeDocument> {
     const date = getTodayDate();
     const shopId = await this.shopsService.resolveShopIdForUser(user);
-    return this.challengesService.ensureChallengeForDate(date, shopId);
+
+    if (batchType === ChallengeBatchType.SUPPLEMENT) {
+      const challenge = await this.challengesService.findByDate(
+        date,
+        shopId,
+        ChallengeBatchType.SUPPLEMENT,
+      );
+      if (!challenge) {
+        throw new NotFoundException(
+          'Supplement batch has not been generated for today',
+        );
+      }
+      return challenge;
+    }
+
+    return this.challengesService.ensureChallengeForDate(
+      date,
+      shopId,
+      ChallengeBatchType.DAILY,
+    );
   }
 
   private async getOrCreateSubmission(
     user: UserDocument,
     challenge: ChallengeDocument,
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
   ): Promise<UserSubmissionDocument> {
+    if (batchType === ChallengeBatchType.SUPPLEMENT) {
+      await this.ensureBatchIndexes();
+    }
     const existing = await this.submissionModel
-      .findOne({ userId: user._id, date: challenge.date })
+      .findOne(
+        batchType === ChallengeBatchType.DAILY
+          ? {
+              userId: user._id,
+              date: challenge.date,
+              batchType: { $in: [ChallengeBatchType.DAILY, null] },
+            }
+          : { userId: user._id, date: challenge.date, batchType },
+      )
       .exec();
 
     if (existing) {
@@ -510,6 +663,7 @@ export class SubmissionsService {
       shopId: challenge.shopId,
       challengeId: challenge._id,
       date: challenge.date,
+      batchType,
       answers: [],
       totalSubmitted: 0,
       totalCorrect: 0,
@@ -526,6 +680,7 @@ export class SubmissionsService {
   ) {
     return {
       date: challenge.date,
+      batchType: challenge.batchType ?? ChallengeBatchType.DAILY,
       totalCodes: challenge.totalCodes,
       submitted: submission.totalSubmitted,
       correct: submission.totalCorrect,
@@ -541,6 +696,7 @@ export class SubmissionsService {
     return {
       id: submission._id.toString(),
       date: submission.date,
+      batchType: submission.batchType ?? ChallengeBatchType.DAILY,
       shopId: submission.shopId?.toString(),
       user: {
         id: user._id.toString(),
@@ -564,6 +720,7 @@ export class SubmissionsService {
     return {
       id: submission._id.toString(),
       date: submission.date,
+      batchType: submission.batchType ?? ChallengeBatchType.DAILY,
       shopId: submission.shopId?.toString(),
       user: {
         id: user._id.toString(),
@@ -590,6 +747,7 @@ export class SubmissionsService {
   private toHistoryItem(submission: UserSubmissionDocument) {
     return {
       date: submission.date,
+      batchType: submission.batchType ?? ChallengeBatchType.DAILY,
       correct: submission.totalCorrect,
       wrong: submission.totalWrong,
       accuracy: submission.accuracy,
@@ -633,6 +791,7 @@ export class SubmissionsService {
 
     return {
       date: submission.date,
+      batchType: submission.batchType ?? ChallengeBatchType.DAILY,
       totalCodes: challenge?.totalCodes ?? submission.totalSubmitted,
       submitted: submission.totalSubmitted,
       correct: submission.totalCorrect,
