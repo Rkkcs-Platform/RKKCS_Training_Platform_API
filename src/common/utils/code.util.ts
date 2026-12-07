@@ -22,11 +22,14 @@ export function generateRandomCode(length: number): string {
 export function generateUniqueCodes(
   count: number,
   length: number,
+  excludeCodes?: ReadonlySet<string>,
 ): Array<{ code: string; order: number }> {
   const codes = new Set<string>();
 
   while (codes.size < count) {
-    codes.add(generateRandomCode(length));
+    const candidate = generateRandomCode(length);
+    if (excludeCodes?.has(candidate)) continue;
+    codes.add(candidate);
   }
 
   return Array.from(codes).map((code, index) => ({

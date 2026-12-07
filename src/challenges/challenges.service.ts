@@ -3,10 +3,15 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { ChallengeStatus, GeneratedBy } from '../common/enums';
+import {
+  ChallengeBatchType,
+  ChallengeStatus,
+  GeneratedBy,
+} from '../common/enums';
 import { generateUniqueCodes, isValidDateString } from '../common/utils';
 import { Challenge, ChallengeDocument } from '../schemas/challenge.schema';
 import { SettingsService } from '../settings/settings.service';
@@ -18,16 +23,54 @@ export interface GenerateChallengeOptions {
   generatedBy?: GeneratedBy;
   force?: boolean;
   shopId?: Types.ObjectId | string;
+  batchType?: ChallengeBatchType;
 }
 
 @Injectable()
-export class ChallengesService {
+export class ChallengesService implements OnModuleInit {
+  private indexesReady = false;
+
   constructor(
     @InjectModel(Challenge.name)
     private readonly challengeModel: Model<ChallengeDocument>,
     private readonly settingsService: SettingsService,
     private readonly shopsService: ShopsService,
   ) {}
+
+  async onModuleInit() {
+    await this.ensureBatchIndexes();
+  }
+
+  private async ensureBatchIndexes() {
+    if (this.indexesReady) return;
+    try {
+      await this.challengeModel
+        .updateMany(
+          { batchType: { $exists: false } },
+          { $set: { batchType: ChallengeBatchType.DAILY } },
+        )
+        .exec();
+
+      const indexes = await this.challengeModel.collection.indexes();
+      for (const idx of indexes) {
+        if (!idx.name || idx.name === '_id_') continue;
+        const keys = Object.keys(idx.key ?? {});
+        if (
+          idx.unique
+          && keys.includes('shopId')
+          && keys.includes('date')
+          && !keys.includes('batchType')
+        ) {
+          await this.challengeModel.collection.dropIndex(idx.name);
+        }
+      }
+
+      await this.challengeModel.syncIndexes();
+      this.indexesReady = true;
+    } catch {
+      // Retry on next operation if DB was not ready yet
+    }
+  }
 
   async resolveShopId(
     shopId?: Types.ObjectId | string,
@@ -44,6 +87,7 @@ export class ChallengesService {
   async findByDate(
     date: string,
     shopId?: Types.ObjectId | string,
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
   ): Promise<ChallengeDocument | null> {
     if (!isValidDateString(date)) {
       throw new BadRequestException('Invalid date format. Use YYYY-MM-DD');
@@ -51,8 +95,18 @@ export class ChallengesService {
 
     const resolvedShopId = await this.resolveShopId(shopId);
 
+    if (batchType === ChallengeBatchType.DAILY) {
+      return this.challengeModel
+        .findOne({
+          date,
+          shopId: resolvedShopId,
+          batchType: { $in: [ChallengeBatchType.DAILY, null] },
+        })
+        .exec();
+    }
+
     return this.challengeModel
-      .findOne({ date, shopId: resolvedShopId })
+      .findOne({ date, shopId: resolvedShopId, batchType })
       .exec();
   }
 
@@ -69,9 +123,10 @@ export class ChallengesService {
   async ensureChallengeForDate(
     date: string,
     shopId?: Types.ObjectId | string,
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
   ): Promise<ChallengeDocument> {
     const resolvedShopId = await this.resolveShopId(shopId);
-    const existing = await this.findByDate(date, resolvedShopId);
+    const existing = await this.findByDate(date, resolvedShopId, batchType);
 
     if (existing) {
       return existing;
@@ -80,10 +135,14 @@ export class ChallengesService {
     return this.generateChallenge(date, {
       generatedBy: GeneratedBy.SYSTEM,
       shopId: resolvedShopId,
+      batchType,
     });
   }
 
-  async ensureChallengesForActiveShops(date: string): Promise<{
+  async ensureChallengesForActiveShops(
+    date: string,
+    batchType: ChallengeBatchType = ChallengeBatchType.DAILY,
+  ): Promise<{
     created: number;
     total: number;
   }> {
@@ -91,14 +150,14 @@ export class ChallengesService {
     let created = 0;
 
     if (!shops.length) {
-      const before = await this.findByDate(date);
-      await this.ensureChallengeForDate(date);
+      const before = await this.findByDate(date, undefined, batchType);
+      await this.ensureChallengeForDate(date, undefined, batchType);
       return { created: before ? 0 : 1, total: 1 };
     }
 
     for (const shop of shops) {
-      const before = await this.findByDate(date, shop._id);
-      await this.ensureChallengeForDate(date, shop._id);
+      const before = await this.findByDate(date, shop._id, batchType);
+      await this.ensureChallengeForDate(date, shop._id, batchType);
       if (!before) {
         created += 1;
       }
@@ -115,23 +174,51 @@ export class ChallengesService {
       throw new BadRequestException('Invalid date format. Use YYYY-MM-DD');
     }
 
+    const batchType = options.batchType ?? ChallengeBatchType.DAILY;
+    if (batchType === ChallengeBatchType.SUPPLEMENT) {
+      await this.ensureBatchIndexes();
+    }
     const shopId = await this.resolveShopId(options.shopId);
-    const existing = await this.findByDate(date, shopId);
+    const existing = await this.findByDate(date, shopId, batchType);
 
     if (existing && !options.force) {
       throw new ConflictException(
-        `Daily batch for ${date} already exists for this shop`,
+        `${batchType === ChallengeBatchType.SUPPLEMENT ? 'Supplement' : 'Daily'} batch for ${date} already exists for this shop`,
       );
     }
 
     const settings = await this.settingsService.getSettingsForDate(date);
     const codeLength = options.codeLength ?? settings.codeLength;
     const codeCount =
-      options.codeCount ?? this.settingsService.resolveCodeCount(settings);
-    const codes = generateUniqueCodes(codeCount, codeLength);
+      options.codeCount ??
+      this.settingsService.resolveCodeCount(
+        settings,
+        batchType === ChallengeBatchType.SUPPLEMENT,
+      );
+
+    // Ensure supplement codes never duplicate codes from the daily batch of the same date/shop
+    const excludeCodes = new Set<string>();
+    if (batchType === ChallengeBatchType.SUPPLEMENT) {
+      const daily = await this.findByDate(date, shopId, ChallengeBatchType.DAILY);
+      for (const item of daily?.codes ?? []) {
+        excludeCodes.add(item.code.toUpperCase());
+      }
+    } else {
+      const supplement = await this.findByDate(
+        date,
+        shopId,
+        ChallengeBatchType.SUPPLEMENT,
+      );
+      for (const item of supplement?.codes ?? []) {
+        excludeCodes.add(item.code.toUpperCase());
+      }
+    }
+
+    const codes = generateUniqueCodes(codeCount, codeLength, excludeCodes);
     const generatedBy = options.generatedBy ?? GeneratedBy.ADMIN;
 
     if (existing && options.force) {
+      existing.batchType = batchType;
       existing.codes = codes;
       existing.totalCodes = codeCount;
       existing.codeLength = codeLength;
@@ -144,6 +231,7 @@ export class ChallengesService {
     return this.challengeModel.create({
       shopId,
       date,
+      batchType,
       codes,
       totalCodes: codeCount,
       codeLength,
@@ -153,7 +241,10 @@ export class ChallengesService {
     });
   }
 
-  async regenerateChallenge(challengeId: string): Promise<ChallengeDocument> {
+  async regenerateChallenge(
+    challengeId: string,
+    options?: { codeCount?: number; codeLength?: number },
+  ): Promise<ChallengeDocument> {
     const challenge = await this.findById(challengeId);
 
     if (challenge.status === ChallengeStatus.LOCKED) {
@@ -161,11 +252,12 @@ export class ChallengesService {
     }
 
     return this.generateChallenge(challenge.date, {
-      codeCount: challenge.totalCodes,
-      codeLength: challenge.codeLength,
+      codeCount: options?.codeCount ?? challenge.totalCodes,
+      codeLength: options?.codeLength ?? challenge.codeLength,
       generatedBy: GeneratedBy.ADMIN,
       force: true,
       shopId: challenge.shopId,
+      batchType: challenge.batchType ?? ChallengeBatchType.DAILY,
     });
   }
 
@@ -221,6 +313,7 @@ export class ChallengesService {
       shopId: challenge.shopId?.toString(),
       shopCode,
       date: challenge.date,
+      batchType: challenge.batchType ?? ChallengeBatchType.DAILY,
       totalCodes: challenge.totalCodes,
       codeLength: challenge.codeLength,
       generatedAt: challenge.generatedAt,

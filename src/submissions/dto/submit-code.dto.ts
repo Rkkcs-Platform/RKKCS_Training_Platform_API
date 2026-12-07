@@ -1,5 +1,6 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { ChallengeBatchType } from '../../common/enums';
 
 export class SubmitCodeDto {
   @ApiProperty({ example: 'AVBCOMMN' })
@@ -8,4 +9,9 @@ export class SubmitCodeDto {
   @MinLength(4)
   @MaxLength(16)
   code: string;
+
+  @ApiPropertyOptional({ enum: ChallengeBatchType, default: ChallengeBatchType.DAILY })
+  @IsOptional()
+  @IsEnum(ChallengeBatchType)
+  batchType?: ChallengeBatchType;
 }

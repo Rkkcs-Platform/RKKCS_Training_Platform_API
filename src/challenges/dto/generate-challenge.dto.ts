@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsEnum,
   IsInt,
   IsMongoId,
   IsNotEmpty,
@@ -10,6 +11,7 @@ import {
   Max,
   Min,
 } from 'class-validator';
+import { ChallengeBatchType } from '../../common/enums';
 
 export class GenerateChallengeDto {
   @ApiProperty({ example: '2026-06-09' })
@@ -43,4 +45,9 @@ export class GenerateChallengeDto {
   @Min(4)
   @Max(16)
   codeLength?: number;
+
+  @ApiPropertyOptional({ enum: ChallengeBatchType, default: ChallengeBatchType.DAILY })
+  @IsOptional()
+  @IsEnum(ChallengeBatchType)
+  batchType?: ChallengeBatchType;
 }

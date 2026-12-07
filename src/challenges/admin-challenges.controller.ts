@@ -7,7 +7,7 @@ import {
 import { ACTIVITY_TARGET } from '../common/constants/activity-target.constant';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Roles } from '../common/decorators/roles.decorator';
-import { UserRole } from '../common/enums';
+import { ChallengeBatchType, UserRole } from '../common/enums';
 import type { UserDocument } from '../schemas/user.schema';
 import { ChallengeExportService } from './challenge-export.service';
 import { ChallengesService } from './challenges.service';
@@ -34,6 +34,7 @@ export class AdminChallengesController {
       codeCount: dto.codeCount,
       codeLength: dto.codeLength,
       shopId: dto.shopId,
+      batchType: dto.batchType,
     });
 
     this.activityLogsService.recordFromUser(admin, {
@@ -42,6 +43,7 @@ export class AdminChallengesController {
       targetId: challenge._id,
       metadata: {
         date: challenge.date,
+        batchType: challenge.batchType,
         shopId: challenge.shopId?.toString(),
         totalCodes: challenge.totalCodes,
         codeLength: challenge.codeLength,
@@ -58,14 +60,15 @@ export class AdminChallengesController {
     @CurrentUser() admin: UserDocument,
     @Param('date') date: string,
     @Query('shopId') shopId?: string,
+    @Query('batchType') batchType?: ChallengeBatchType,
   ) {
     this.activityLogsService.recordFromUser(admin, {
       action: ACTIVITY_ACTION.CHALLENGE_EXPORT,
       targetType: ACTIVITY_TARGET.CHALLENGE,
-      metadata: { date, shopId, exportBy: 'date' },
+      metadata: { date, shopId, batchType, exportBy: 'date' },
     });
 
-    return this.challengeExportService.exportByDate(date, shopId);
+    return this.challengeExportService.exportByDate(date, shopId, batchType);
   }
 
   @Get('date/:date')
@@ -73,11 +76,17 @@ export class AdminChallengesController {
   async getByDate(
     @Param('date') date: string,
     @Query('shopId') shopId?: string,
+    @Query('batchType') batchType?: ChallengeBatchType,
   ) {
-    const challenge = await this.challengesService.findByDate(date, shopId);
+    const resolvedType = batchType ?? ChallengeBatchType.DAILY;
+    const challenge = await this.challengesService.findByDate(
+      date,
+      shopId,
+      resolvedType,
+    );
 
     if (!challenge) {
-      return { date, shopId, exists: false };
+      return { date, shopId, batchType: resolvedType, exists: false };
     }
 
     return this.challengesService.toAdminDetailWithShop(challenge);
@@ -112,9 +121,21 @@ export class AdminChallengesController {
   async regenerate(
     @CurrentUser() admin: UserDocument,
     @Param('challengeId') challengeId: string,
+    @Body() body?: { codeCount?: number; codeLength?: number },
   ) {
-    const challenge =
-      await this.challengesService.regenerateChallenge(challengeId);
+    const challenge = await this.challengesService.regenerateChallenge(
+      challengeId,
+      {
+        codeCount:
+          body?.codeCount && Number(body.codeCount) >= 1
+            ? Math.min(100, Math.floor(Number(body.codeCount)))
+            : undefined,
+        codeLength:
+          body?.codeLength && Number(body.codeLength) >= 4
+            ? Math.min(16, Math.floor(Number(body.codeLength)))
+            : undefined,
+      },
+    );
 
     this.activityLogsService.recordFromUser(admin, {
       action: ACTIVITY_ACTION.CHALLENGE_REGENERATE,

@@ -13,7 +13,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-TEE01',
     sku: 'RK-TEE-WHT-M',
-    brand: 'UNIQORA',
+    brand: 'KOTOBA',
     name: 'コットンクルーネックTシャツ',
     price: 2_980,
     description: 'ユニセックス、綿100%、税込',
@@ -23,7 +23,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-SHOE01',
     sku: 'RK-SHOE-WHT-27',
-    brand: 'WALKNODE',
+    brand: 'ASHIMOTO',
     name: 'ホワイトスニーカー',
     price: 8_980,
     description: 'デイリーユースのローカット、税込',
@@ -33,7 +33,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-BAG01',
     sku: 'RK-BAG-CNV-BE',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: 'キャンバストートバッグ',
     price: 3_480,
     description: 'A4サイズ対応、肩掛けトート、税込',
@@ -53,7 +53,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-HEAD01',
     sku: 'RK-HEAD-BT-BK',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'ワイヤレスイヤホン',
     price: 6_980,
     description: 'Bluetooth、再生時間24時間、税込',
@@ -63,7 +63,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-CUP01',
     sku: 'RK-BOTTLE-500',
-    brand: 'THERMOYA',
+    brand: 'KAZE',
     name: 'ステンレス水筒 500ml',
     price: 2_480,
     description: '保温・保冷約8時間、税込',
@@ -73,7 +73,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-SKIN01',
     sku: 'RK-SERUM-30',
-    brand: 'HADA LAB',
+    brand: 'SHIZUKU',
     name: '保湿美容液 30ml',
     price: 4_180,
     description: '乾燥肌向けセラム、税込',
@@ -93,12 +93,12 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-LAMP01',
     sku: 'RK-LAMP-LED',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: 'LEDデスクライト',
     price: 3_980,
     description: '3段階調光、USB給電、税込',
     imageUrl:
-      'https://cdn.sanwadirect.jp/images/goods/800-LED082W_MX.JPG',
+      'https://images.unsplash.com/photo-1507473885765-e6ed057f782c?auto=format&fit=crop&w=400&h=400',
   },
   {
     productCode: 'SP-PILLOW01',
@@ -113,7 +113,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-PANTS01',
     sku: 'RK-JEAN-SLIM-32',
-    brand: 'DENIMYA',
+    brand: 'KOJIMA',
     name: 'スリムフィットジーンズ',
     price: 5_980,
     description: 'ストレッチデニム、税込',
@@ -123,7 +123,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-HAT01',
     sku: 'RK-HAT-BKT-KH',
-    brand: 'UNIQORA',
+    brand: 'KOTOBA',
     name: 'バケットハット',
     price: 1_980,
     description: 'ユニセックス、カーキ、税込',
@@ -133,7 +133,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-SOCK01',
     sku: 'RK-SOCK-5P',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: 'クルーソックス 5足セット',
     price: 980,
     description: '綿混ショートソックス、税込',
@@ -173,7 +173,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-CHARGER01',
     sku: 'RK-CHG-30W',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'USB-C急速充電器 30W',
     price: 2_980,
     description: 'PD 30W対応、税込',
@@ -183,7 +183,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-CASE01',
     sku: 'RK-CASE-SLC',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'スマートフォンケース',
     price: 1_280,
     description: '耐衝撃シリコン、税込',
@@ -223,7 +223,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-HOODIE01',
     sku: 'RK-HD-GRY-L',
-    brand: 'UNIQORA',
+    brand: 'KOTOBA',
     name: '裏起毛パーカー',
     price: 4_980,
     description: 'ユニセックス、グレー、税込',
@@ -243,7 +243,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-BOWL01',
     sku: 'RK-BOWL-2P',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: 'どんぶり 2個セット',
     price: 1_980,
     description: '磁器、電子レンジ対応、税込',
@@ -253,7 +253,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-MASK01',
     sku: 'RK-MASK-5P',
-    brand: 'HADA LAB',
+    brand: 'SHIZUKU',
     name: '保湿フェイスマスク 5枚',
     price: 1_280,
     description: 'シートマスク、税込',
@@ -263,7 +263,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-PACK01',
     sku: 'RK-PACK-BLK',
-    brand: 'WALKNODE',
+    brand: 'ASHIMOTO',
     name: 'デイパック 20L',
     price: 5_480,
     description: '撥水、PC収納、税込',
@@ -273,7 +273,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-MOUSE01',
     sku: 'RK-MOUSE-WL',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'ワイヤレスマウス',
     price: 1_980,
     description: '静音クリック、USB受信機、税込',
@@ -293,17 +293,17 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-CHOP01',
     sku: 'RK-CHOP-WD',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: '木製箸 2膳セット',
     price: 780,
     description: '天然木、食洗機対応、税込',
     imageUrl:
-      'https://tshop.r10s.jp/hana2primitive/cabinet/kiju2023/b-9156x-top.jpg',
+      'https://images.unsplash.com/photo-1583835746434-cf1534674b41?auto=format&fit=crop&w=400&h=400',
   },
   {
     productCode: 'SP-MUG01',
     sku: 'RK-MUG-350',
-    brand: 'THERMOYA',
+    brand: 'KAZE',
     name: '保温マグカップ 350ml',
     price: 2_280,
     description: '蓋付き、ステンレス、税込',
@@ -313,7 +313,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-COAT01',
     sku: 'RK-COAT-BEG-L',
-    brand: 'UNIQORA',
+    brand: 'KOTOBA',
     name: 'チェスターコート',
     price: 12_800,
     description: 'ユニセックス、ベージュ、税込',
@@ -323,7 +323,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-SHIRT01',
     sku: 'RK-SHIRT-BLU-M',
-    brand: 'DENIMYA',
+    brand: 'KOJIMA',
     name: 'オックスフォードシャツ',
     price: 3_980,
     description: '長袖、コットン混紡、税込',
@@ -333,7 +333,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-DRESS01',
     sku: 'RK-DRESS-BLK-M',
-    brand: 'UNIQORA',
+    brand: 'KOTOBA',
     name: 'カジュアルワンピース',
     price: 4_980,
     description: 'シンプルなデザイン、税込',
@@ -343,7 +343,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-SANDAL01',
     sku: 'RK-SANDAL-BRN-26',
-    brand: 'WALKNODE',
+    brand: 'ASHIMOTO',
     name: 'レザーサンダル',
     price: 5_480,
     description: '軽量ソール、デイリーユース、税込',
@@ -373,17 +373,17 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-BOTTLE01',
     sku: 'RK-BOTTLE-750',
-    brand: 'THERMOYA',
+    brand: 'KAZE',
     name: 'ステンレスボトル 750ml',
     price: 3_280,
     description: '保温・保冷対応、ワンタッチ開閉、税込',
     imageUrl:
-      'https://images.unsplash.com/photo-1523362628745-0c100150b8a3?auto=format&fit=crop&w=400&h=400',
+      'https://images.unsplash.com/photo-1605539582747-ce302b9afca2?auto=format&fit=crop&w=400&h=400',
   },
   {
     productCode: 'SP-SPEAKER01',
     sku: 'RK-SPK-BT-BK',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'Bluetoothスピーカー',
     price: 4_980,
     description: 'コンパクト、防滴仕様、税込',
@@ -393,7 +393,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-KEYBOARD01',
     sku: 'RK-KBD-WL-WHT',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'ワイヤレスキーボード',
     price: 3_480,
     description: '薄型設計、静音キー、税込',
@@ -403,7 +403,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-STAND01',
     sku: 'RK-STAND-PH',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'スマートフォンスタンド',
     price: 1_280,
     description: '角度調整可能、折りたたみ式、税込',
@@ -413,7 +413,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-POWER01',
     sku: 'RK-PBANK-10000',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'モバイルバッテリー 10000mAh',
     price: 3_980,
     description: 'USB-C対応、コンパクト設計、税込',
@@ -423,12 +423,12 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-ROUTER01',
     sku: 'RK-ROUTER-WIFI',
-    brand: 'SONIQ',
+    brand: 'KODEN',
     name: 'ポータブルWi-Fiルーター',
     price: 6_980,
     description: 'コンパクト設計、USB給電対応、税込',
     imageUrl:
-      'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=400&h=400',
+      'https://images.unsplash.com/photo-1745847768408-b7b83796cae6?auto=format&fit=crop&w=400&h=400',
   },
   {
     productCode: 'SP-CLOCK01',
@@ -443,7 +443,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-PLANT01',
     sku: 'RK-PLANT-MINI',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: 'ミニ観葉植物',
     price: 1_680,
     description: '室内用、陶器鉢付き、税込',
@@ -453,7 +453,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-VASE01',
     sku: 'RK-VASE-GLS',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: 'ガラスフラワーベース',
     price: 1_980,
     description: '透明ガラス製、シンプルデザイン、税込',
@@ -483,7 +483,7 @@ export const FILL_PRODUCTS: FillProductCatalogItem[] = [
   {
     productCode: 'SP-PLATE01',
     sku: 'RK-PLATE-2P',
-    brand: 'MUJIKE',
+    brand: 'KURASHI',
     name: 'セラミックプレート 2枚セット',
     price: 1_780,
     description: '磁器製、電子レンジ対応、税込',

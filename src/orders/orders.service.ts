@@ -86,6 +86,9 @@ export class OrdersService {
     const empty = new Map<
       string,
       {
+        orderId?: string;
+        orderCode?: string;
+        status?: string;
         customerName?: string;
         productName?: string;
         brand?: string;
@@ -101,7 +104,7 @@ export class OrdersService {
     const orders = await this.orderModel
       .find({ transactionCode: { $in: unique } })
       .populate('customerId', 'fullName')
-      .select('_id transactionCode customerId amount')
+      .select('_id orderCode transactionCode customerId amount status')
       .lean()
       .exec();
     if (!orders.length) return empty;
@@ -146,6 +149,9 @@ export class OrdersService {
       const customer = order.customerId as { fullName?: string } | null;
       const shipment = shipmentByOrder.get(order._id.toString());
       empty.set(order.transactionCode, {
+        orderId: order._id.toString(),
+        orderCode: order.orderCode,
+        status: order.status,
         customerName: this.displayCustomerName(customer?.fullName),
         productName: this.displayProductName(first?.productName),
         brand: product?.brand,

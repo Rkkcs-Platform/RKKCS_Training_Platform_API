@@ -1,6 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
-import { SubmissionStatus } from '../common/enums';
+import { ChallengeBatchType, SubmissionStatus } from '../common/enums';
 
 export type UserSubmissionDocument = HydratedDocument<UserSubmission>;
 
@@ -39,6 +39,13 @@ export class UserSubmission {
   @Prop({ required: true, trim: true })
   date: string;
 
+  @Prop({
+    required: true,
+    enum: ChallengeBatchType,
+    default: ChallengeBatchType.DAILY,
+  })
+  batchType: ChallengeBatchType;
+
   @Prop({ type: [SubmissionAnswerSchema], default: [] })
   answers: SubmissionAnswer[];
 
@@ -71,7 +78,10 @@ export class UserSubmission {
 export const UserSubmissionSchema =
   SchemaFactory.createForClass(UserSubmission);
 
-UserSubmissionSchema.index({ userId: 1, date: 1 }, { unique: true });
+UserSubmissionSchema.index(
+  { userId: 1, date: 1, batchType: 1 },
+  { unique: true },
+);
 UserSubmissionSchema.index({ challengeId: 1 });
 UserSubmissionSchema.index({ shopId: 1 });
 UserSubmissionSchema.index({ status: 1 });

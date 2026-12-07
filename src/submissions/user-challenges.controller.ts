@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Locale } from '../common/decorators/locale.decorator';
 import { SubmissionHistoryQueryDto } from '../common/dto/pagination-query.dto';
+import { ChallengeBatchType } from '../common/enums';
 import type { ApiLocale } from '../common/utils/i18n.util';
 import type { UserDocument } from '../schemas/user.schema';
 import { SubmitCodeDto } from './dto/submit-code.dto';
@@ -16,8 +17,11 @@ export class UserChallengesController {
 
   @Get('challenges/today')
   @ApiOperation({ summary: 'Get today challenge progress' })
-  getTodayChallenge(@CurrentUser() user: UserDocument) {
-    return this.submissionsService.getTodayChallenge(user);
+  getTodayChallenge(
+    @CurrentUser() user: UserDocument,
+    @Query('batchType') batchType?: ChallengeBatchType,
+  ) {
+    return this.submissionsService.getTodayChallenge(user, batchType);
   }
 
   @Post('challenges/today/submit')
@@ -27,7 +31,12 @@ export class UserChallengesController {
     @Body() dto: SubmitCodeDto,
     @Locale() locale: ApiLocale,
   ) {
-    return this.submissionsService.submitTodayCode(user, dto.code, locale);
+    return this.submissionsService.submitTodayCode(
+      user,
+      dto.code,
+      locale,
+      dto.batchType,
+    );
   }
 
   @Get('challenges/today/result')
@@ -35,8 +44,9 @@ export class UserChallengesController {
   getTodayResult(
     @CurrentUser() user: UserDocument,
     @Locale() locale: ApiLocale,
+    @Query('batchType') batchType?: ChallengeBatchType,
   ) {
-    return this.submissionsService.getTodayResult(user, locale);
+    return this.submissionsService.getTodayResult(user, locale, batchType);
   }
 
   @Get('submissions')
@@ -54,8 +64,14 @@ export class UserChallengesController {
     @CurrentUser() user: UserDocument,
     @Param('date') date: string,
     @Locale() locale: ApiLocale,
+    @Query('batchType') batchType?: ChallengeBatchType,
   ) {
-    return this.submissionsService.getSubmissionByDate(user, date, locale);
+    return this.submissionsService.getSubmissionByDate(
+      user,
+      date,
+      locale,
+      batchType,
+    );
   }
 
   @Get('statistics')

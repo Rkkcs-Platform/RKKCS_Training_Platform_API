@@ -2,6 +2,7 @@ import {
   IsBoolean,
   IsIn,
   IsNumber,
+  IsOptional,
   IsString,
   Matches,
   Min,
@@ -22,6 +23,26 @@ export class UpdateChallengeSettingDto {
 
   @IsBoolean()
   isAutoRandomCodeCount: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  supplementEnabled?: boolean;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  supplementCodeCount?: number;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{2}:\d{2}$/, {
+    message: 'supplementGenerateTime must be HH:mm',
+  })
+  supplementGenerateTime?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  supplementIsAutoRandomCodeCount?: boolean;
 }
 
 export class ToggleMaintenanceDto {

@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Locale } from '../common/decorators/locale.decorator';
 import { SubmissionHistoryQueryDto } from '../common/dto/pagination-query.dto';
+import { ChallengeBatchType } from '../common/enums';
 import type { ApiLocale } from '../common/utils/i18n.util';
 import type { UserDocument } from '../schemas/user.schema';
 import { ResubmitCodeDto } from './dto/resubmit-code.dto';
@@ -17,8 +18,11 @@ export class BatchesController {
 
   @Get('today')
   @ApiOperation({ summary: 'Get today batch progress (alias)' })
-  getTodayChallenge(@CurrentUser() user: UserDocument) {
-    return this.submissionsService.getTodayChallenge(user);
+  getTodayChallenge(
+    @CurrentUser() user: UserDocument,
+    @Query('batchType') batchType?: ChallengeBatchType,
+  ) {
+    return this.submissionsService.getTodayChallenge(user, batchType);
   }
 
   @Post('upload-code')
@@ -28,7 +32,12 @@ export class BatchesController {
     @Body() dto: SubmitCodeDto,
     @Locale() locale: ApiLocale,
   ) {
-    return this.submissionsService.submitTodayCode(user, dto.code, locale);
+    return this.submissionsService.submitTodayCode(
+      user,
+      dto.code,
+      locale,
+      dto.batchType,
+    );
   }
 
   @Patch('resubmit-code')
@@ -38,7 +47,13 @@ export class BatchesController {
     @Body() dto: ResubmitCodeDto,
     @Locale() locale: ApiLocale,
   ) {
-    return this.submissionsService.resubmitCode(user, dto.order, dto.code, locale);
+    return this.submissionsService.resubmitCode(
+      user,
+      dto.order,
+      dto.code,
+      locale,
+      dto.batchType,
+    );
   }
 
   @Get('today/result')
@@ -46,8 +61,9 @@ export class BatchesController {
   getTodayResult(
     @CurrentUser() user: UserDocument,
     @Locale() locale: ApiLocale,
+    @Query('batchType') batchType?: ChallengeBatchType,
   ) {
-    return this.submissionsService.getTodayResult(user, locale);
+    return this.submissionsService.getTodayResult(user, locale, batchType);
   }
 
   @Get('history')
@@ -65,7 +81,13 @@ export class BatchesController {
     @CurrentUser() user: UserDocument,
     @Param('date') date: string,
     @Locale() locale: ApiLocale,
+    @Query('batchType') batchType?: ChallengeBatchType,
   ) {
-    return this.submissionsService.getSubmissionByDate(user, date, locale);
+    return this.submissionsService.getSubmissionByDate(
+      user,
+      date,
+      locale,
+      batchType,
+    );
   }
 }

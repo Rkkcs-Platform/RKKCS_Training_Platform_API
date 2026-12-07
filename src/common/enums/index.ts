@@ -13,6 +13,11 @@ export enum ChallengeStatus {
   LOCKED = 'locked',
 }
 
+export enum ChallengeBatchType {
+  DAILY = 'daily',
+  SUPPLEMENT = 'supplement',
+}
+
 export enum GeneratedBy {
   SYSTEM = 'system',
   ADMIN = 'admin',
