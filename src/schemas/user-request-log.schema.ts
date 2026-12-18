@@ -17,6 +17,14 @@ export interface BrowserMetadata {
   emulationSuspected?: boolean;
 }
 
+export type GpsPermissionStatus =
+  | 'granted'
+  | 'denied'
+  | 'prompt'
+  | 'disabled'
+  | 'unavailable'
+  | 'timeout';
+
 export interface RequestLocationInfo {
   source: 'gps' | 'ip';
   label: string;
@@ -24,7 +32,8 @@ export interface RequestLocationInfo {
   lat?: number;
   lng?: number;
   accuracy?: number;
-  gpsPermission?: 'granted' | 'denied' | 'prompt' | 'disabled';
+  gpsPermission?: GpsPermissionStatus;
+  gpsError?: string;
 }
 
 @Schema({
