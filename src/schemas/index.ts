@@ -14,3 +14,4 @@ export * from './payment.schema';
 export * from './shipment.schema';
 export * from './shipment-event.schema';
 export * from './processing-job.schema';
+export * from './user-request-log.schema';

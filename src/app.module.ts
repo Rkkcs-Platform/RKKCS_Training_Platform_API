@@ -20,6 +20,7 @@ import { SeedModule } from './seed/seed.module';
 import { SettingsModule } from './settings/settings.module';
 import { ShopsModule } from './shops/shops.module';
 import { SubmissionsModule } from './submissions/submissions.module';
+import { UserSessionsModule } from './user-sessions/user-sessions.module';
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { SubmissionsModule } from './submissions/submissions.module';
     CategoriesModule,
     NewsModule,
     ReportsModule,
+    UserSessionsModule,
     SeedModule,
   ],
   controllers: [HealthController, PingController],
