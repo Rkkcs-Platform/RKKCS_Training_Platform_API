@@ -20,8 +20,8 @@ export class RecordNavigationDto {
 }
 
 export class RecordLocationPingDto {
-  @IsIn(['granted', 'denied'])
-  permission: 'granted' | 'denied';
+  @IsIn(['granted', 'denied', 'unavailable', 'timeout'])
+  permission: 'granted' | 'denied' | 'unavailable' | 'timeout';
 
   @IsOptional()
   @IsNumber()
@@ -44,4 +44,9 @@ export class RecordLocationPingDto {
   @IsString()
   @MaxLength(300)
   route?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  errorMessage?: string;
 }

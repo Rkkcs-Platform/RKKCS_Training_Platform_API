@@ -1,14 +1,25 @@
-import type { BrowserMetadata } from '../schemas/user-request-log.schema';
+import type {
+  BrowserMetadata,
+  GpsPermissionStatus,
+} from '../schemas/user-request-log.schema';
 
 const SAMSUNG_MODEL_MAP: Array<[RegExp, string]> = [
-  [/^SM-A16/i, 'Samsung A16'],
-  [/^SM-A15/i, 'Samsung A15'],
+  [/^SM-A05/i, 'Samsung A05'],
+  [/^SM-A06/i, 'Samsung A06'],
   [/^SM-A14/i, 'Samsung A14'],
+  [/^SM-A15/i, 'Samsung A15'],
+  [/^SM-A16/i, 'Samsung A16'],
+  [/^SM-A17/i, 'Samsung A17'],
   [/^SM-A25/i, 'Samsung A25'],
+  [/^SM-A26/i, 'Samsung A26'],
   [/^SM-A34/i, 'Samsung A34'],
   [/^SM-A35/i, 'Samsung A35'],
+  [/^SM-A36/i, 'Samsung A36'],
   [/^SM-A54/i, 'Samsung A54'],
   [/^SM-A55/i, 'Samsung A55'],
+  [/^SM-A56/i, 'Samsung A56'],
+  [/^SM-S938/i, 'Samsung S25 Ultra'],
+  [/^SM-S93/i, 'Samsung S25'],
   [/^SM-S928/i, 'Samsung S24 Ultra'],
   [/^SM-S92/i, 'Samsung S24'],
   [/^SM-S91/i, 'Samsung S23'],
@@ -67,9 +78,18 @@ export function extractDeviceAndBrowser(headers: Record<string, unknown>): {
     return typeof val === 'string' ? val.trim() : '';
   };
 
+  const safeDecode = (raw: string): string => {
+    if (!raw) return '';
+    try {
+      return decodeURIComponent(raw).trim();
+    } catch {
+      return raw.trim();
+    }
+  };
+
   const ua = getHeader('user-agent');
-  const clientDevice = getHeader('x-client-device');
-  const clientBrowser = getHeader('x-client-browser');
+  const clientDevice = safeDecode(getHeader('x-client-device'));
+  const clientBrowser = safeDecode(getHeader('x-client-browser'));
   const chModel = normalizeDeviceModel(getHeader('sec-ch-ua-model'));
 
   // 1. Resolve Browser
@@ -147,7 +167,8 @@ export interface ParsedClientGeoHeader {
   lat?: number;
   lng?: number;
   accuracy?: number;
-  permission?: 'granted' | 'denied' | 'prompt' | 'disabled';
+  permission?: GpsPermissionStatus;
+  gpsError?: string;
 }
 
 export function extractFullClientDetails(headers: Record<string, unknown>): {
@@ -211,7 +232,7 @@ export function extractFullClientDetails(headers: Record<string, unknown>): {
   const clientGeo: ParsedClientGeoHeader = {};
   const rawGeo = getHeader('x-client-geo');
   if (rawGeo) {
-    const [latStr, lngStr, accStr, permStr] = rawGeo.split(',');
+    const [latStr, lngStr, accStr, permStr, errStr] = rawGeo.split(',');
     const lat = Number(latStr);
     const lng = Number(lngStr);
     const acc = Number(accStr);
@@ -233,9 +254,18 @@ export function extractFullClientDetails(headers: Record<string, unknown>): {
       permStr === 'granted' ||
       permStr === 'denied' ||
       permStr === 'prompt' ||
-      permStr === 'disabled'
+      permStr === 'disabled' ||
+      permStr === 'unavailable' ||
+      permStr === 'timeout'
     ) {
       clientGeo.permission = permStr;
+    }
+    if (errStr) {
+      try {
+        clientGeo.gpsError = decodeURIComponent(errStr).slice(0, 200);
+      } catch {
+        clientGeo.gpsError = errStr.slice(0, 200);
+      }
     }
   }
 

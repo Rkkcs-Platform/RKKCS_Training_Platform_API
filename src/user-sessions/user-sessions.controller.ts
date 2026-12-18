@@ -74,6 +74,7 @@ export class UserSessionsController {
       lng: dto.lng,
       accuracy: dto.accuracy,
       route: dto.route,
+      errorMessage: dto.errorMessage,
       headers,
       ip,
     });

@@ -1,4 +1,7 @@
-import type { RequestLocationInfo } from '../schemas/user-request-log.schema';
+import type {
+  GpsPermissionStatus,
+  RequestLocationInfo,
+} from '../schemas/user-request-log.schema';
 
 interface CachedIpGeo {
   info: RequestLocationInfo;
@@ -11,6 +14,7 @@ interface CachedReverseGeo {
 }
 
 const IP_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const IP_FALLBACK_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes when external lookup fails
 const GPS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_CACHE_SIZE = 2000;
 
@@ -26,6 +30,11 @@ export function cleanIpAddress(rawIp?: string): string {
   return ip;
 }
 
+export function stripIpPrefix(label?: string): string {
+  if (!label) return '';
+  return label.replace(/^(?:IP:\s*)+/i, '').trim();
+}
+
 export function isPrivateOrLoopbackIp(ip: string): boolean {
   if (!ip) return true;
   if (ip === '127.0.0.1' || ip === '::1' || ip === 'localhost') return true;
@@ -37,9 +46,125 @@ export function isPrivateOrLoopbackIp(ip: string): boolean {
   return false;
 }
 
+async function fetchFromIpWhoIs(ip: string): Promise<RequestLocationInfo | null> {
+  try {
+    const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
+      signal: AbortSignal.timeout(2000),
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      success?: boolean;
+      city?: string;
+      region?: string;
+      country?: string;
+      latitude?: number;
+      longitude?: number;
+      connection?: { isp?: string; org?: string };
+    };
+    if (!data || data.success === false) return null;
+
+    const place = [data.city, data.region, data.country]
+      .map((s) => s?.trim())
+      .filter(Boolean);
+    const uniquePlace = [...new Set(place)];
+    if (!uniquePlace.length) return null;
+
+    const isp =
+      data.connection?.isp?.trim() || data.connection?.org?.trim() || undefined;
+
+    return {
+      source: 'ip',
+      label: uniquePlace.join(', '),
+      isp,
+      lat: typeof data.latitude === 'number' ? data.latitude : undefined,
+      lng: typeof data.longitude === 'number' ? data.longitude : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchFromIpApiCom(ip: string): Promise<RequestLocationInfo | null> {
+  try {
+    const res = await fetch(
+      `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,lat,lon,isp,org`,
+      {
+        signal: AbortSignal.timeout(2000),
+        headers: { Accept: 'application/json' },
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      status?: string;
+      city?: string;
+      regionName?: string;
+      country?: string;
+      lat?: number;
+      lon?: number;
+      isp?: string;
+      org?: string;
+    };
+    if (!data || data.status !== 'success') return null;
+
+    const place = [data.city, data.regionName, data.country]
+      .map((s) => s?.trim())
+      .filter(Boolean);
+    const uniquePlace = [...new Set(place)];
+    if (!uniquePlace.length) return null;
+
+    return {
+      source: 'ip',
+      label: uniquePlace.join(', '),
+      isp: data.isp?.trim() || data.org?.trim() || undefined,
+      lat: typeof data.lat === 'number' ? data.lat : undefined,
+      lng: typeof data.lon === 'number' ? data.lon : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchFromFreeIpApi(ip: string): Promise<RequestLocationInfo | null> {
+  try {
+    const res = await fetch(
+      `https://freeipapi.com/api/json/${encodeURIComponent(ip)}`,
+      {
+        signal: AbortSignal.timeout(2000),
+        headers: { Accept: 'application/json' },
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      cityName?: string;
+      regionName?: string;
+      countryName?: string;
+      latitude?: number;
+      longitude?: number;
+      asnOrganization?: string;
+    };
+    const place = [data?.cityName, data?.regionName, data?.countryName]
+      .map((s) => s?.trim())
+      .filter(Boolean);
+    const uniquePlace = [...new Set(place)];
+    if (!uniquePlace.length) return null;
+
+    return {
+      source: 'ip',
+      label: uniquePlace.join(', '),
+      isp: data?.asnOrganization?.trim() || undefined,
+      lat: typeof data?.latitude === 'number' ? data.latitude : undefined,
+      lng: typeof data?.longitude === 'number' ? data.longitude : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function resolveIpLocation(
   rawIp?: string,
-  gpsPermission?: RequestLocationInfo['gpsPermission'],
+  gpsPermission?: GpsPermissionStatus,
+  gpsError?: string,
 ): Promise<RequestLocationInfo> {
   const ip = cleanIpAddress(rawIp);
 
@@ -49,6 +174,7 @@ export async function resolveIpLocation(
       label: 'Localhost / Mạng nội bộ',
       isp: 'LAN',
       gpsPermission,
+      gpsError,
     };
   }
 
@@ -58,60 +184,42 @@ export async function resolveIpLocation(
     return {
       ...cached.info,
       gpsPermission: gpsPermission ?? cached.info.gpsPermission,
+      gpsError: gpsError ?? cached.info.gpsError,
     };
   }
 
-  try {
-    const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
-      signal: AbortSignal.timeout(2500),
-      headers: { Accept: 'application/json' },
-    });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        success?: boolean;
-        city?: string;
-        region?: string;
-        country?: string;
-        latitude?: number;
-        longitude?: number;
-        connection?: { isp?: string; org?: string };
-      };
+  const resolved =
+    (await fetchFromIpWhoIs(ip)) ||
+    (await fetchFromIpApiCom(ip)) ||
+    (await fetchFromFreeIpApi(ip));
 
-      if (data && data.success !== false) {
-        const place = [data.city, data.region, data.country]
-          .map((s) => s?.trim())
-          .filter(Boolean);
-        const uniquePlace = [...new Set(place)];
-        const isp =
-          data.connection?.isp?.trim() ||
-          data.connection?.org?.trim() ||
-          undefined;
-
-        const info: RequestLocationInfo = {
-          source: 'ip',
-          label: uniquePlace.length ? uniquePlace.join(', ') : `IP ${ip}`,
-          isp,
-          lat: typeof data.latitude === 'number' ? data.latitude : undefined,
-          lng: typeof data.longitude === 'number' ? data.longitude : undefined,
-          gpsPermission,
-        };
-
-        if (ipGeoCache.size >= MAX_CACHE_SIZE) {
-          const firstKey = ipGeoCache.keys().next().value;
-          if (firstKey) ipGeoCache.delete(firstKey);
-        }
-        ipGeoCache.set(ip, { info, expiresAt: now + IP_CACHE_TTL_MS });
-        return info;
-      }
-    }
-  } catch {
-    // Silent fallback when offline or rate-limited
+  if (ipGeoCache.size >= MAX_CACHE_SIZE) {
+    const firstKey = ipGeoCache.keys().next().value;
+    if (firstKey) ipGeoCache.delete(firstKey);
   }
 
-  return {
+  if (resolved) {
+    ipGeoCache.set(ip, { info: resolved, expiresAt: now + IP_CACHE_TTL_MS });
+    return {
+      ...resolved,
+      gpsPermission,
+      gpsError,
+    };
+  }
+
+  const fallbackInfo: RequestLocationInfo = {
     source: 'ip',
-    label: `IP: ${ip}`,
+    label: ip,
+  };
+  ipGeoCache.set(ip, {
+    info: fallbackInfo,
+    expiresAt: now + IP_FALLBACK_CACHE_TTL_MS,
+  });
+
+  return {
+    ...fallbackInfo,
     gpsPermission,
+    gpsError,
   };
 }
 
@@ -185,7 +293,6 @@ export async function resolveGpsLocation(params: {
     }
   }
 
-  // Also grab ISP if IP is cached/available
   let isp: string | undefined;
   if (params.rawIp) {
     const ipInfo = await resolveIpLocation(params.rawIp, 'granted');

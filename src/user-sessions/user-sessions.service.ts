@@ -14,7 +14,12 @@ import {
   UserRequestLogDocument,
 } from '../schemas/user-request-log.schema';
 import { User, UserDocument } from '../schemas/user.schema';
-import { cleanIpAddress, resolveGpsLocation, resolveIpLocation } from './ip-geo.util';
+import {
+  cleanIpAddress,
+  resolveGpsLocation,
+  resolveIpLocation,
+  stripIpPrefix,
+} from './ip-geo.util';
 import {
   describeRouteVi,
   extractFullClientDetails,
@@ -102,8 +107,9 @@ export class UserSessionsService {
     lat?: number;
     lng?: number;
     accuracy?: number;
-    permission: 'granted' | 'denied';
+    permission: 'granted' | 'denied' | 'unavailable' | 'timeout';
     route?: string;
+    errorMessage?: string;
     headers: Record<string, unknown>;
     ip?: string;
   }): void {
@@ -122,18 +128,32 @@ export class UserSessionsService {
       typeof params.lat === 'number' &&
       typeof params.lng === 'number';
 
+    let actionLabel = 'Từ chối cấp quyền vị trí GPS';
+    let detail = params.errorMessage?.trim() || 'Chuyển sang định vị theo IP';
+
+    if (isGranted) {
+      actionLabel = 'Xác nhận vị trí GPS';
+      detail = `GPS: ${params.lat!.toFixed(5)}, ${params.lng!.toFixed(5)} (±${Math.round(params.accuracy ?? 0)}m)`;
+    } else if (params.permission === 'unavailable') {
+      actionLabel = 'Không lấy được GPS (Thiết bị đang tắt Vị trí)';
+      detail =
+        params.errorMessage?.trim() ||
+        'GPS hệ thống trên điện thoại đang tắt · Fallback định vị IP';
+    } else if (params.permission === 'timeout') {
+      actionLabel = 'Quá thời gian chờ xác nhận GPS';
+      detail =
+        params.errorMessage?.trim() ||
+        'Chưa xác nhận quyền hoặc sóng GPS yếu · Fallback định vị IP';
+    }
+
     this.recordRequest({
       userId: params.userId,
       sessionId,
       method: 'LOCATION',
       endpoint: '/user/session-events/location',
       clientRoute: cleanRoute,
-      actionLabel: isGranted
-        ? 'Xác nhận vị trí GPS'
-        : 'Từ chối cấp quyền vị trí GPS',
-      detail: isGranted
-        ? `GPS: ${params.lat!.toFixed(5)}, ${params.lng!.toFixed(5)} (±${Math.round(params.accuracy ?? 0)}m)`
-        : 'Chuyển sang định vị theo IP',
+      actionLabel,
+      detail,
       statusCode: 200,
       durationMs: 0,
       device,
@@ -145,6 +165,7 @@ export class UserSessionsService {
         lng: params.lng,
         accuracy: params.accuracy,
         permission: params.permission,
+        gpsError: !isGranted ? params.errorMessage?.trim() : undefined,
       },
       ip: params.ip,
       userAgent,
@@ -214,6 +235,12 @@ export class UserSessionsService {
           browsers: { $addToSet: '$browser' },
           osList: { $addToSet: '$os' },
           locations: { $addToSet: '$location.label' },
+          locationEntries: {
+            $addToSet: {
+              source: '$location.source',
+              label: '$location.label',
+            },
+          },
           hasGps: {
             $max: {
               $cond: [{ $eq: ['$location.source', 'gps'] }, 1, 0],
@@ -241,6 +268,7 @@ export class UserSessionsService {
           browsers: string[];
           osList: string[];
           locations: string[];
+          locationEntries?: Array<{ source?: 'gps' | 'ip'; label?: string }>;
           hasGps: number;
           emulationSuspected: number;
           routes: string[];
@@ -279,6 +307,22 @@ export class UserSessionsService {
         ? email.split('@')[0]
         : user?.staffCode || user?.name || 'user';
 
+      const seenBadges = new Set<string>();
+      const locationBadges: Array<{ source: 'gps' | 'ip'; label: string }> = [];
+      const sortedEntries = [...(row.locationEntries ?? [])].sort((a, b) =>
+        a.source === 'gps' && b.source !== 'gps' ? -1 : 1,
+      );
+      for (const entry of sortedEntries) {
+        const cleanLabel = stripIpPrefix(entry?.label);
+        if (!cleanLabel) continue;
+        const source: 'gps' | 'ip' = entry?.source === 'gps' ? 'gps' : 'ip';
+        const key = `${source}:${cleanLabel}`;
+        if (!seenBadges.has(key)) {
+          seenBadges.add(key);
+          locationBadges.push({ source, label: cleanLabel });
+        }
+      }
+
       return {
         date: row._id.date,
         userId: row._id.userId.toString(),
@@ -296,7 +340,8 @@ export class UserSessionsService {
         devices: (row.devices ?? []).filter(Boolean),
         browsers: (row.browsers ?? []).filter(Boolean),
         osList: (row.osList ?? []).filter(Boolean),
-        locations: (row.locations ?? []).filter(Boolean),
+        locations: (row.locations ?? []).map((l) => stripIpPrefix(l)).filter(Boolean),
+        locationBadges,
         hasGps: Boolean(row.hasGps),
         emulationSuspected: Boolean(row.emulationSuspected),
         routes: (row.routes ?? []).filter(Boolean),
@@ -380,7 +425,15 @@ export class UserSessionsService {
         browser: log.browser,
         os: log.os,
         browserInfo: log.browserInfo,
-        location: log.location,
+        location: log.location
+          ? {
+              ...log.location,
+              label:
+                log.location.source === 'ip'
+                  ? stripIpPrefix(log.location.label)
+                  : log.location.label,
+            }
+          : undefined,
         ip: log.ip,
         userAgent: log.userAgent,
         createdAt: log.createdAt,
@@ -404,7 +457,11 @@ export class UserSessionsService {
         rawIp: cleanedIp,
       });
     } else {
-      location = await resolveIpLocation(cleanedIp, input.clientGeo?.permission);
+      location = await resolveIpLocation(
+        cleanedIp,
+        input.clientGeo?.permission,
+        input.clientGeo?.gpsError,
+      );
     }
 
     await this.requestLogModel.create({
