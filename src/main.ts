@@ -13,6 +13,13 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
 
   app.use(helmet());
+  app.use((_req: unknown, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
+    res.setHeader(
+      'Accept-CH',
+      'Sec-CH-UA, Sec-CH-UA-Model, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version',
+    );
+    next();
+  });
   app.use(compression());
   app.enableCors();
   app.setGlobalPrefix('api/v1');

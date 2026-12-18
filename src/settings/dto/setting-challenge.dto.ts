@@ -71,3 +71,8 @@ export class SetLanguageDto {
   @IsIn(['vi', 'en', 'ja'])
   language: string;
 }
+
+export class ToggleLocationTrackingDto {
+  @IsBoolean()
+  enabled: boolean;
+}

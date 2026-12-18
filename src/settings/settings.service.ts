@@ -28,6 +28,7 @@ export type MaintenanceStatus = {
   maintenance: boolean;
   language: string;
   until: string | null;
+  locationTrackingEnabled: boolean;
 };
 
 export interface ChallengeGenerationSettings {
@@ -149,7 +150,16 @@ export class SettingsService implements OnModuleInit {
       until: setting?.maintenanceUntil
         ? setting.maintenanceUntil.toISOString()
         : null,
+      locationTrackingEnabled: setting?.locationTrackingEnabled ?? false,
     };
+  }
+
+  async setLocationTracking(enabled: boolean): Promise<{ locationTrackingEnabled: boolean }> {
+    await this.challengeSettingModel.updateOne(
+      { isDefault: true },
+      { $set: { locationTrackingEnabled: Boolean(enabled) } },
+    );
+    return { locationTrackingEnabled: Boolean(enabled) };
   }
 
   async setMaintenanceMode(
