@@ -235,6 +235,7 @@ export class UserSessionsService {
           browsers: { $addToSet: '$browser' },
           osList: { $addToSet: '$os' },
           locations: { $addToSet: '$location.label' },
+          ips: { $addToSet: '$ip' },
           locationEntries: {
             $addToSet: {
               source: '$location.source',
@@ -268,6 +269,7 @@ export class UserSessionsService {
           browsers: string[];
           osList: string[];
           locations: string[];
+          ips?: string[];
           locationEntries?: Array<{ source?: 'gps' | 'ip'; label?: string }>;
           hasGps: number;
           emulationSuspected: number;
@@ -300,7 +302,7 @@ export class UserSessionsService {
       : [];
     const userMap = new Map(users.map((u) => [u._id.toString(), u]));
 
-    const items = rows.map((row) => {
+    const items = await Promise.all(rows.map(async (row) => {
       const user = userMap.get(row._id.userId.toString());
       const email = user?.email ?? '';
       const username = email.includes('@')
@@ -309,17 +311,43 @@ export class UserSessionsService {
 
       const seenBadges = new Set<string>();
       const locationBadges: Array<{ source: 'gps' | 'ip'; label: string }> = [];
-      const sortedEntries = [...(row.locationEntries ?? [])].sort((a, b) =>
-        a.source === 'gps' && b.source !== 'gps' ? -1 : 1,
+      const gpsEntries = (row.locationEntries ?? []).filter(
+        (entry) => entry?.source === 'gps',
       );
-      for (const entry of sortedEntries) {
+      for (const entry of gpsEntries) {
         const cleanLabel = stripIpPrefix(entry?.label);
         if (!cleanLabel) continue;
-        const source: 'gps' | 'ip' = entry?.source === 'gps' ? 'gps' : 'ip';
-        const key = `${source}:${cleanLabel}`;
+        const key = `gps:${cleanLabel}`;
         if (!seenBadges.has(key)) {
           seenBadges.add(key);
-          locationBadges.push({ source, label: cleanLabel });
+          locationBadges.push({ source: 'gps', label: cleanLabel });
+        }
+      }
+
+      const uniqueIps = [...new Set((row.ips ?? []).map((ip) => cleanIpAddress(ip)).filter(Boolean))];
+      const ipInfos = await Promise.all(
+        uniqueIps.map((ip) => resolveIpLocation(ip)),
+      );
+      for (const ipInfo of ipInfos) {
+        const cleanLabel = stripIpPrefix(ipInfo.label);
+        if (!cleanLabel) continue;
+        const key = `ip:${cleanLabel}`;
+        if (!seenBadges.has(key)) {
+          seenBadges.add(key);
+          locationBadges.push({ source: 'ip', label: cleanLabel });
+        }
+      }
+
+      if (!locationBadges.length) {
+        for (const entry of row.locationEntries ?? []) {
+          const cleanLabel = stripIpPrefix(entry?.label);
+          if (!cleanLabel) continue;
+          const source: 'gps' | 'ip' = entry?.source === 'gps' ? 'gps' : 'ip';
+          const key = `${source}:${cleanLabel}`;
+          if (!seenBadges.has(key)) {
+            seenBadges.add(key);
+            locationBadges.push({ source, label: cleanLabel });
+          }
         }
       }
 
@@ -340,13 +368,13 @@ export class UserSessionsService {
         devices: (row.devices ?? []).filter(Boolean),
         browsers: (row.browsers ?? []).filter(Boolean),
         osList: (row.osList ?? []).filter(Boolean),
-        locations: (row.locations ?? []).map((l) => stripIpPrefix(l)).filter(Boolean),
+        locations: locationBadges.map((badge) => badge.label),
         locationBadges,
         hasGps: Boolean(row.hasGps),
         emulationSuspected: Boolean(row.emulationSuspected),
         routes: (row.routes ?? []).filter(Boolean),
       };
-    });
+    }));
 
     return {
       items,
@@ -411,33 +439,46 @@ export class UserSessionsService {
         staffCode: user.staffCode ?? '',
       },
       total: logs.length,
-      items: logs.map((log) => ({
-        id: log._id.toString(),
-        sessionId: log.sessionId,
-        method: log.method,
-        endpoint: log.endpoint,
-        clientRoute: log.clientRoute,
-        actionLabel: log.actionLabel,
-        detail: log.detail,
-        statusCode: log.statusCode,
-        durationMs: log.durationMs,
-        device: log.device,
-        browser: log.browser,
-        os: log.os,
-        browserInfo: log.browserInfo,
-        location: log.location
-          ? {
-              ...log.location,
-              label:
-                log.location.source === 'ip'
-                  ? stripIpPrefix(log.location.label)
-                  : log.location.label,
-            }
-          : undefined,
-        ip: log.ip,
-        userAgent: log.userAgent,
-        createdAt: log.createdAt,
-      })),
+      items: await Promise.all(
+        logs.map(async (log) => {
+          let location = log.location;
+          if (location?.source === 'ip' && log.ip) {
+            location = await resolveIpLocation(
+              log.ip,
+              location.gpsPermission,
+              location.gpsError,
+            );
+          }
+
+          return {
+            id: log._id.toString(),
+            sessionId: log.sessionId,
+            method: log.method,
+            endpoint: log.endpoint,
+            clientRoute: log.clientRoute,
+            actionLabel: log.actionLabel,
+            detail: log.detail,
+            statusCode: log.statusCode,
+            durationMs: log.durationMs,
+            device: log.device,
+            browser: log.browser,
+            os: log.os,
+            browserInfo: log.browserInfo,
+            location: location
+              ? {
+                  ...location,
+                  label:
+                    location.source === 'ip'
+                      ? stripIpPrefix(location.label)
+                      : location.label,
+                }
+              : undefined,
+            ip: log.ip,
+            userAgent: log.userAgent,
+            createdAt: log.createdAt,
+          };
+        }),
+      ),
     };
   }
 

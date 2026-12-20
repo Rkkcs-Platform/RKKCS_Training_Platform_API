@@ -17,9 +17,12 @@ const IP_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const IP_FALLBACK_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes when external lookup fails
 const GPS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_CACHE_SIZE = 2000;
+const LOOKUP_TIMEOUT_MS = 3500;
 
 const ipGeoCache = new Map<string, CachedIpGeo>();
-const gpsLabelCache = new Map<string, CachedReverseGeo>();
+const reverseGeoCache = new Map<string, CachedReverseGeo>();
+const ipGeoInflight = new Map<string, Promise<RequestLocationInfo>>();
+const reverseGeoInflight = new Map<string, Promise<string>>();
 
 export function cleanIpAddress(rawIp?: string): string {
   if (!rawIp) return '';
@@ -46,10 +49,24 @@ export function isPrivateOrLoopbackIp(ip: string): boolean {
   return false;
 }
 
+function uniqueJoin(parts: Array<string | undefined>): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of parts) {
+    const value = part?.trim();
+    if (!value) continue;
+    const key = value.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(value);
+  }
+  return result;
+}
+
 async function fetchFromIpWhoIs(ip: string): Promise<RequestLocationInfo | null> {
   try {
     const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
-      signal: AbortSignal.timeout(2000),
+      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
       headers: { Accept: 'application/json' },
     });
     if (!res.ok) return null;
@@ -64,10 +81,7 @@ async function fetchFromIpWhoIs(ip: string): Promise<RequestLocationInfo | null>
     };
     if (!data || data.success === false) return null;
 
-    const place = [data.city, data.region, data.country]
-      .map((s) => s?.trim())
-      .filter(Boolean);
-    const uniquePlace = [...new Set(place)];
+    const uniquePlace = uniqueJoin([data.city, data.region, data.country]);
     if (!uniquePlace.length) return null;
 
     const isp =
@@ -85,12 +99,49 @@ async function fetchFromIpWhoIs(ip: string): Promise<RequestLocationInfo | null>
   }
 }
 
+async function fetchFromFreeIpApi(ip: string): Promise<RequestLocationInfo | null> {
+  try {
+    const res = await fetch(
+      `https://freeipapi.com/api/json/${encodeURIComponent(ip)}`,
+      {
+        signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+        headers: { Accept: 'application/json' },
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      cityName?: string;
+      regionName?: string;
+      countryName?: string;
+      latitude?: number;
+      longitude?: number;
+      asnOrganization?: string;
+    };
+    const uniquePlace = uniqueJoin([
+      data?.cityName,
+      data?.regionName,
+      data?.countryName,
+    ]);
+    if (!uniquePlace.length) return null;
+
+    return {
+      source: 'ip',
+      label: uniquePlace.join(', '),
+      isp: data?.asnOrganization?.trim() || undefined,
+      lat: typeof data?.latitude === 'number' ? data.latitude : undefined,
+      lng: typeof data?.longitude === 'number' ? data.longitude : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchFromIpApiCom(ip: string): Promise<RequestLocationInfo | null> {
   try {
     const res = await fetch(
       `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,lat,lon,isp,org`,
       {
-        signal: AbortSignal.timeout(2000),
+        signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
         headers: { Accept: 'application/json' },
       },
     );
@@ -107,10 +158,7 @@ async function fetchFromIpApiCom(ip: string): Promise<RequestLocationInfo | null
     };
     if (!data || data.status !== 'success') return null;
 
-    const place = [data.city, data.regionName, data.country]
-      .map((s) => s?.trim())
-      .filter(Boolean);
-    const uniquePlace = [...new Set(place)];
+    const uniquePlace = uniqueJoin([data.city, data.regionName, data.country]);
     if (!uniquePlace.length) return null;
 
     return {
@@ -125,40 +173,189 @@ async function fetchFromIpApiCom(ip: string): Promise<RequestLocationInfo | null
   }
 }
 
-async function fetchFromFreeIpApi(ip: string): Promise<RequestLocationInfo | null> {
-  try {
-    const res = await fetch(
-      `https://freeipapi.com/api/json/${encodeURIComponent(ip)}`,
-      {
-        signal: AbortSignal.timeout(2000),
-        headers: { Accept: 'application/json' },
-      },
-    );
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
-      cityName?: string;
-      regionName?: string;
-      countryName?: string;
-      latitude?: number;
-      longitude?: number;
-      asnOrganization?: string;
-    };
-    const place = [data?.cityName, data?.regionName, data?.countryName]
-      .map((s) => s?.trim())
-      .filter(Boolean);
-    const uniquePlace = [...new Set(place)];
-    if (!uniquePlace.length) return null;
-
-    return {
-      source: 'ip',
-      label: uniquePlace.join(', '),
-      isp: data?.asnOrganization?.trim() || undefined,
-      lat: typeof data?.latitude === 'number' ? data.latitude : undefined,
-      lng: typeof data?.longitude === 'number' ? data.longitude : undefined,
-    };
-  } catch {
-    return null;
+function formatReverseGeoLabel(data: {
+  name?: string;
+  display_name?: string;
+  address?: {
+    shop?: string;
+    amenity?: string;
+    building?: string;
+    house_number?: string;
+    road?: string;
+    suburb?: string;
+    quarter?: string;
+    neighbourhood?: string;
+    city_district?: string;
+    county?: string;
+    city?: string;
+    state?: string;
+  };
+}): string {
+  const addr = data.address;
+  if (!addr) {
+    return data.display_name?.split(',').slice(0, 4).join(',').trim() || '';
   }
+
+  const placeName = uniqueJoin([
+    data.name,
+    addr.shop,
+    addr.amenity,
+    addr.building,
+  ])[0];
+  const street = [addr.house_number, addr.road].filter(Boolean).join(' ').trim();
+  const city = addr.city || addr.state;
+  const parts = uniqueJoin([
+    placeName && placeName !== addr.road ? placeName : undefined,
+    street || addr.road,
+    city,
+  ]);
+
+  if (parts.length >= 2) {
+    return parts.join(', ');
+  }
+
+  const fallback = uniqueJoin([
+    street || addr.road,
+    addr.quarter || addr.neighbourhood || addr.suburb,
+    addr.city_district || addr.county,
+    city,
+  ]);
+  if (fallback.length) return fallback.join(', ');
+
+  return data.display_name?.split(',').slice(0, 4).join(',').trim() || '';
+}
+
+async function reverseFromNominatim(
+  lat: number,
+  lng: number,
+): Promise<string> {
+  try {
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+      String(lat),
+    )}&lon=${encodeURIComponent(String(lng))}&accept-language=vi`;
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'RKKCS-Operations-Platform/1.0',
+      },
+    });
+    if (!res.ok) return '';
+
+    const data = (await res.json()) as {
+      name?: string;
+      display_name?: string;
+      address?: {
+        shop?: string;
+        amenity?: string;
+        building?: string;
+        house_number?: string;
+        road?: string;
+        suburb?: string;
+        quarter?: string;
+        neighbourhood?: string;
+        city_district?: string;
+        county?: string;
+        city?: string;
+        state?: string;
+      };
+    };
+    return formatReverseGeoLabel(data);
+  } catch {
+    return '';
+  }
+}
+
+async function reverseFromPhoton(lat: number, lng: number): Promise<string> {
+  try {
+    const url = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(
+      String(lat),
+    )}&lon=${encodeURIComponent(String(lng))}`;
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return '';
+
+    const data = (await res.json()) as {
+      features?: Array<{
+        properties?: {
+          name?: string;
+          housenumber?: string;
+          street?: string;
+          city?: string;
+          state?: string;
+        };
+      }>;
+    };
+    const props = data.features?.[0]?.properties;
+    if (!props) return '';
+
+    const street = [props.housenumber, props.street]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+    return uniqueJoin([
+      props.name && props.name !== props.street ? props.name : undefined,
+      street || props.street,
+      props.city || props.state,
+    ]).join(', ');
+  } catch {
+    return '';
+  }
+}
+
+async function reverseGeocodeLabel(
+  lat: number,
+  lng: number,
+): Promise<string> {
+  const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const now = Date.now();
+  const cached = reverseGeoCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.label;
+  }
+
+  const inflight = reverseGeoInflight.get(cacheKey);
+  if (inflight) return inflight;
+
+  const lookup = (async () => {
+    const label =
+      (await reverseFromNominatim(lat, lng)) ||
+      (await reverseFromPhoton(lat, lng));
+    if (!label) return '';
+
+    if (reverseGeoCache.size >= MAX_CACHE_SIZE) {
+      const firstKey = reverseGeoCache.keys().next().value;
+      if (firstKey) reverseGeoCache.delete(firstKey);
+    }
+    reverseGeoCache.set(cacheKey, {
+      label,
+      expiresAt: now + GPS_CACHE_TTL_MS,
+    });
+    return label;
+  })();
+
+  reverseGeoInflight.set(cacheKey, lookup);
+  try {
+    return await lookup;
+  } finally {
+    reverseGeoInflight.delete(cacheKey);
+  }
+}
+
+async function enrichWithStreetAddress(
+  info: RequestLocationInfo,
+): Promise<RequestLocationInfo> {
+  if (typeof info.lat !== 'number' || typeof info.lng !== 'number') {
+    return info;
+  }
+  const streetLabel = await reverseGeocodeLabel(info.lat, info.lng);
+  if (!streetLabel) return info;
+  return {
+    ...info,
+    label: streetLabel,
+  };
 }
 
 export async function resolveIpLocation(
@@ -188,39 +385,57 @@ export async function resolveIpLocation(
     };
   }
 
-  const resolved =
-    (await fetchFromIpWhoIs(ip)) ||
-    (await fetchFromIpApiCom(ip)) ||
-    (await fetchFromFreeIpApi(ip));
-
-  if (ipGeoCache.size >= MAX_CACHE_SIZE) {
-    const firstKey = ipGeoCache.keys().next().value;
-    if (firstKey) ipGeoCache.delete(firstKey);
-  }
-
-  if (resolved) {
-    ipGeoCache.set(ip, { info: resolved, expiresAt: now + IP_CACHE_TTL_MS });
+  const inflight = ipGeoInflight.get(ip);
+  if (inflight) {
+    const info = await inflight;
     return {
-      ...resolved,
-      gpsPermission,
-      gpsError,
+      ...info,
+      gpsPermission: gpsPermission ?? info.gpsPermission,
+      gpsError: gpsError ?? info.gpsError,
     };
   }
 
-  const fallbackInfo: RequestLocationInfo = {
-    source: 'ip',
-    label: ip,
-  };
-  ipGeoCache.set(ip, {
-    info: fallbackInfo,
-    expiresAt: now + IP_FALLBACK_CACHE_TTL_MS,
-  });
+  const lookup = (async (): Promise<RequestLocationInfo> => {
+    const resolvedRaw =
+      (await fetchFromIpWhoIs(ip)) ||
+      (await fetchFromFreeIpApi(ip)) ||
+      (await fetchFromIpApiCom(ip));
+    const resolved = resolvedRaw
+      ? await enrichWithStreetAddress(resolvedRaw)
+      : null;
 
-  return {
-    ...fallbackInfo,
-    gpsPermission,
-    gpsError,
-  };
+    if (ipGeoCache.size >= MAX_CACHE_SIZE) {
+      const firstKey = ipGeoCache.keys().next().value;
+      if (firstKey) ipGeoCache.delete(firstKey);
+    }
+
+    if (resolved) {
+      ipGeoCache.set(ip, { info: resolved, expiresAt: Date.now() + IP_CACHE_TTL_MS });
+      return resolved;
+    }
+
+    const fallbackInfo: RequestLocationInfo = {
+      source: 'ip',
+      label: ip,
+    };
+    ipGeoCache.set(ip, {
+      info: fallbackInfo,
+      expiresAt: Date.now() + IP_FALLBACK_CACHE_TTL_MS,
+    });
+    return fallbackInfo;
+  })();
+
+  ipGeoInflight.set(ip, lookup);
+  try {
+    const info = await lookup;
+    return {
+      ...info,
+      gpsPermission,
+      gpsError,
+    };
+  } finally {
+    ipGeoInflight.delete(ip);
+  }
 }
 
 export async function resolveGpsLocation(params: {
@@ -230,68 +445,7 @@ export async function resolveGpsLocation(params: {
   rawIp?: string;
 }): Promise<RequestLocationInfo> {
   const { lat, lng, accuracy } = params;
-  const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}`;
-  const now = Date.now();
-
-  let label = '';
-  const cached = gpsLabelCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
-    label = cached.label;
-  } else {
-    try {
-      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-        String(lat),
-      )}&lon=${encodeURIComponent(String(lng))}&accept-language=vi`;
-      const res = await fetch(url, {
-        signal: AbortSignal.timeout(2500),
-        headers: {
-          Accept: 'application/json',
-          'User-Agent': 'RKKCS-Operations-Platform/1.0',
-        },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          display_name?: string;
-          address?: {
-            road?: string;
-            suburb?: string;
-            quarter?: string;
-            city_district?: string;
-            county?: string;
-            city?: string;
-            state?: string;
-          };
-        };
-        const addr = data.address;
-        if (addr) {
-          const parts = [
-            addr.road,
-            addr.quarter || addr.suburb,
-            addr.city_district || addr.county,
-            addr.city || addr.state,
-          ].filter(Boolean);
-          if (parts.length) {
-            label = parts.join(', ');
-          }
-        }
-        if (!label && data.display_name) {
-          label = data.display_name.split(',').slice(0, 4).join(',').trim();
-        }
-        if (label) {
-          if (gpsLabelCache.size >= MAX_CACHE_SIZE) {
-            const firstKey = gpsLabelCache.keys().next().value;
-            if (firstKey) gpsLabelCache.delete(firstKey);
-          }
-          gpsLabelCache.set(cacheKey, {
-            label,
-            expiresAt: now + GPS_CACHE_TTL_MS,
-          });
-        }
-      }
-    } catch {
-      // Fallback to lat,lng coordinates
-    }
-  }
+  const label = await reverseGeocodeLabel(lat, lng);
 
   let isp: string | undefined;
   if (params.rawIp) {
