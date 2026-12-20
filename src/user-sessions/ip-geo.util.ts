@@ -14,10 +14,12 @@ interface CachedReverseGeo {
 }
 
 const IP_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const IP_SECONDARY_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes for non-ipwho.is results
 const IP_FALLBACK_CACHE_TTL_MS = 2 * 60 * 1000; // 2 minutes when external lookup fails
 const GPS_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 const MAX_CACHE_SIZE = 2000;
 const LOOKUP_TIMEOUT_MS = 3500;
+const IPWHO_RETRY_COUNT = 3;
 
 const ipGeoCache = new Map<string, CachedIpGeo>();
 const reverseGeoCache = new Map<string, CachedReverseGeo>();
@@ -63,6 +65,10 @@ function uniqueJoin(parts: Array<string | undefined>): string[] {
   return result;
 }
 
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function fetchFromIpWhoIs(ip: string): Promise<RequestLocationInfo | null> {
   try {
     const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
@@ -97,6 +103,19 @@ async function fetchFromIpWhoIs(ip: string): Promise<RequestLocationInfo | null>
   } catch {
     return null;
   }
+}
+
+async function fetchFromIpWhoIsWithRetry(
+  ip: string,
+): Promise<RequestLocationInfo | null> {
+  for (let attempt = 1; attempt <= IPWHO_RETRY_COUNT; attempt += 1) {
+    const result = await fetchFromIpWhoIs(ip);
+    if (result) return result;
+    if (attempt < IPWHO_RETRY_COUNT) {
+      await sleep(250 * attempt);
+    }
+  }
+  return null;
 }
 
 async function fetchFromFreeIpApi(ip: string): Promise<RequestLocationInfo | null> {
@@ -396,8 +415,9 @@ export async function resolveIpLocation(
   }
 
   const lookup = (async (): Promise<RequestLocationInfo> => {
+    const ipWhoIsResult = await fetchFromIpWhoIsWithRetry(ip);
     const resolvedRaw =
-      (await fetchFromIpWhoIs(ip)) ||
+      ipWhoIsResult ||
       (await fetchFromFreeIpApi(ip)) ||
       (await fetchFromIpApiCom(ip));
     const resolved = resolvedRaw
@@ -410,7 +430,8 @@ export async function resolveIpLocation(
     }
 
     if (resolved) {
-      ipGeoCache.set(ip, { info: resolved, expiresAt: Date.now() + IP_CACHE_TTL_MS });
+      const ttl = ipWhoIsResult ? IP_CACHE_TTL_MS : IP_SECONDARY_CACHE_TTL_MS;
+      ipGeoCache.set(ip, { info: resolved, expiresAt: Date.now() + ttl });
       return resolved;
     }
 
